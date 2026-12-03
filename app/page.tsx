@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileText,
   FolderUp,
+  GraduationCap,
   Menu,
   MessageSquarePlus,
   Send,
@@ -31,6 +32,7 @@ import type {
   UploadResponse,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
+import { quizLabel, quizPrompt, quizTopic } from '@/lib/quiz';
 import { summarizeUploads } from '@/lib/upload-summary';
 import {
   DESELECTED_KEY,
@@ -249,17 +251,28 @@ export default function Home() {
     }
   }, [error]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || isLoading) return;
+    if (!input.trim()) return;
+    void sendMessage(input.trim());
+  };
+
+  // "Quiz me": quizzes on the topic in the box, or on the ticked documents' key ideas.
+  const handleQuiz = () => {
+    const topic = quizTopic(input);
+    void sendMessage(quizPrompt(topic), quizLabel(topic));
+  };
+
+  // Send one question through the chat route; `display` is what the chat shows for it.
+  const sendMessage = async (userMessage: string, display?: string) => {
+    if (isLoading) return;
     // undefined searches every document, [] none, and null means the document list
     // hasn't loaded, so the ticks can't be honoured yet (see lib/selection.ts).
     const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
     if (scope === null) return;
 
-    const userMessage = input.trim();
     setInput('');
-    setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
+    setMessages((prev) => [...prev, { role: 'user', content: userMessage, display }]);
     setIsLoading(true);
     setError(null);
 
@@ -927,6 +940,10 @@ export default function Home() {
                   Upload your course materials and ask questions. I&apos;ll help you understand
                   concepts, summarize readings, and prepare for discussions.
                 </p>
+                <p className="text-sm text-slate-500 -mt-6 mb-8">
+                  Studying? Click <span className="font-medium text-columbia-700">Quiz me</span> for
+                  five practice questions, or type a topic first to focus the quiz.
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {suggestedQuestions.map((q, i) => (
                     <button
@@ -958,7 +975,7 @@ export default function Home() {
                           msg.role === 'user' ? 'text-white' : 'text-slate-700'
                         }`}
                       >
-                        <ReactMarkdown>{msg.content}</ReactMarkdown>
+                        <ReactMarkdown>{msg.display ?? msg.content}</ReactMarkdown>
                       </div>
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="mt-4 pt-4 border-t border-slate-200">
@@ -1047,6 +1064,22 @@ export default function Home() {
                 className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
                 disabled={isLoading}
               />
+              <button
+                type="button"
+                onClick={handleQuiz}
+                disabled={
+                  isLoading || !documentsLoaded || documents.length === 0 || searchScope === 'no documents'
+                }
+                className="px-3 sm:px-4 py-3 flex items-center gap-2 border border-columbia-600 text-columbia-700 rounded-xl hover:bg-columbia-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                title={
+                  input.trim()
+                    ? `Quiz me on "${input.trim()}"`
+                    : 'Quiz me on the ticked documents (type a topic first to focus the quiz)'
+                }
+              >
+                <GraduationCap className="w-5 h-5" />
+                <span className="hidden sm:inline text-sm font-medium">Quiz me</span>
+              </button>
               <button
                 type="submit"
                 disabled={!input.trim() || isLoading || !documentsLoaded}
