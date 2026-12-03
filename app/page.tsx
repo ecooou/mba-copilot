@@ -19,6 +19,7 @@ import { useDropzone, type DropEvent } from 'react-dropzone';
 import ReactMarkdown from 'react-markdown';
 import DocumentTree from './components/DocumentTree';
 import PasswordGate from './components/PasswordGate';
+import QuizModal from './components/QuizModal';
 import SetupDiagnostics from './components/SetupDiagnostics';
 import SettingsModal, { loadSettings } from './components/SettingsModal';
 import type {
@@ -141,6 +142,9 @@ export default function Home() {
   const [isResizing, setIsResizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
+  // The documents the running quiz is on: the student's answers are graded against them.
+  const [quizScope, setQuizScope] = useState<string[] | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [settings, setSettings] = useState<ChatSettings>(DEFAULT_SETTINGS);
   const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
@@ -257,19 +261,28 @@ export default function Home() {
     void sendMessage(input.trim());
   };
 
-  // "Quiz me": quizzes on the topic in the box, or on the ticked documents' key ideas.
-  const handleQuiz = () => {
-    const topic = quizTopic(input);
-    void sendMessage(quizPrompt(topic), quizLabel(topic));
+  // "Quiz me": the quiz window picks the documents (one or more) and an optional topic.
+  const startQuiz = (documentIds: string[], topicText: string) => {
+    setQuizOpen(false);
+    const topic = quizTopic(topicText);
+    const names = documents.filter((d) => documentIds.includes(d.id)).map((d) => d.filename);
+    void sendMessage(quizPrompt(topic, names), quizLabel(topic, names), documentIds);
+    setQuizScope(documentIds);
   };
 
-  // Send one question through the chat route; `display` is what the chat shows for it.
-  const sendMessage = async (userMessage: string, display?: string) => {
+  // Send one question through the chat route; `display` is what the chat shows for it, and
+  // `scopeOverride` the documents to search instead of the ticked ones (a quiz's).
+  const sendMessage = async (userMessage: string, display?: string, scopeOverride?: string[]) => {
     if (isLoading) return;
     // undefined searches every document, [] none, and null means the document list
     // hasn't loaded, so the ticks can't be honoured yet (see lib/selection.ts).
-    const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
+    // The reply right after a quiz (the student's answers) searches the quiz's documents.
+    const scope =
+      scopeOverride ??
+      quizScope ??
+      retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
     if (scope === null) return;
+    if (!scopeOverride && quizScope) setQuizScope(null);
 
     setInput('');
     setMessages((prev) => [...prev, { role: 'user', content: userMessage, display }]);
@@ -686,6 +699,7 @@ export default function Home() {
       return;
     }
     setMessages([]);
+    setQuizScope(null);
     setInput('');
     setError(null);
     setExpandedSources(new Set());
@@ -757,6 +771,17 @@ export default function Home() {
           onClose={() => setSettingsOpen(false)}
           settings={settings}
           onSave={setSettings}
+        />
+
+        {/* Quiz window */}
+        <QuizModal
+          key={quizOpen ? 'quiz-open' : 'quiz-closed'}
+          isOpen={quizOpen}
+          onClose={() => setQuizOpen(false)}
+          documents={documents}
+          initialSelected={selectedDocIds}
+          initialTopic={input}
+          onStart={startQuiz}
         />
 
         {/* Sidebar */}
@@ -941,8 +966,8 @@ export default function Home() {
                   concepts, summarize readings, and prepare for discussions.
                 </p>
                 <p className="text-sm text-slate-500 -mt-6 mb-8">
-                  Studying? Click <span className="font-medium text-columbia-700">Quiz me</span> for
-                  five practice questions, or type a topic first to focus the quiz.
+                  Studying? Click <span className="font-medium text-columbia-700">Quiz me</span>, pick
+                  the documents to quiz on, and get five practice questions.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {suggestedQuestions.map((q, i) => (
@@ -1055,6 +1080,8 @@ export default function Home() {
                 placeholder={
                   !documentsLoaded
                     ? (documentsError ?? 'Loading your documents...')
+                    : quizScope
+                      ? 'Type your quiz answers (1. ... 2. ...) and press Enter to have them graded...'
                     : documents.length === 0
                       ? 'Upload documents to get started...'
                       : searchScope === 'no documents'
@@ -1066,16 +1093,10 @@ export default function Home() {
               />
               <button
                 type="button"
-                onClick={handleQuiz}
-                disabled={
-                  isLoading || !documentsLoaded || documents.length === 0 || searchScope === 'no documents'
-                }
+                onClick={() => setQuizOpen(true)}
+                disabled={isLoading || !documentsLoaded || documents.length === 0}
                 className="px-3 sm:px-4 py-3 flex items-center gap-2 border border-columbia-600 text-columbia-700 rounded-xl hover:bg-columbia-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                title={
-                  input.trim()
-                    ? `Quiz me on "${input.trim()}"`
-                    : 'Quiz me on the ticked documents (type a topic first to focus the quiz)'
-                }
+                title="Choose documents and get five practice questions"
               >
                 <GraduationCap className="w-5 h-5" />
                 <span className="hidden sm:inline text-sm font-medium">Quiz me</span>
